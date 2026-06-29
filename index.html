@@ -1,0 +1,699 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ローン返済計算機</title>
+  <meta name="description" content="購入金額・頭金・返済回数・ボーナス払い・金利・月々の返済額のうち1項目を逆算できるローン計算アプリ">
+  <link rel="icon" type="image/png" sizes="192x192" href="icon_192x192.png">
+  <link rel="apple-touch-icon" href="icon_192x192.png">
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#2196f3">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="ローン計算">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --blue: #2196f3; --blue-dark: #1565c0; --blue-light: #e3f2fd;
+      --green: #1D9E75; --green-light: #E1F5EE;
+      --orange: #f57c00; --orange-light: #fff3e0;
+      --bg: #f5f7fa; --surface: #ffffff; --border: rgba(0,0,0,0.1);
+      --text: #1a1a2e; --text-2: #5f6368; --text-3: #9aa0a6;
+      --radius: 12px; --radius-sm: 8px;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0f1117; --surface: #1e2130; --border: rgba(255,255,255,0.1);
+        --text: #e8eaf6; --text-2: #9fa8da; --text-3: #5c6bc0;
+        --blue-light: #1a2744; --green-light: #0d2420; --orange-light: #2a1a00;
+      }
+    }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Hiragino Sans', 'Yu Gothic UI', sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; padding-bottom: 2rem; }
+    header { background: var(--blue); padding: 1rem 1.25rem; display: flex; align-items: center; gap: 12px; position: sticky; top: 0; z-index: 10; }
+    header img { width: 36px; height: 36px; border-radius: 8px; }
+    header h1 { font-size: 17px; font-weight: 600; color: #fff; }
+    header p { font-size: 11px; color: rgba(255,255,255,0.75); margin-top: 1px; }
+    .tabs { display: flex; background: var(--surface); border-bottom: 1px solid var(--border); }
+    .tab { flex: 1; padding: 12px 4px; font-size: 12px; font-weight: 500; text-align: center; cursor: pointer; color: var(--text-2); border-bottom: 2px solid transparent; transition: all 0.2s; }
+    .tab.active { color: var(--blue); border-bottom-color: var(--blue); }
+    .container { max-width: 680px; margin: 0 auto; padding: 1.25rem 1rem; }
+    .hint { font-size: 13px; color: var(--text-2); background: var(--blue-light); border-radius: var(--radius-sm); padding: 10px 14px; margin-bottom: 1rem; line-height: 1.6; }
+    .hint strong { color: var(--blue); }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 1rem; }
+    @media (max-width: 480px) { .grid { grid-template-columns: 1fr; } }
+    .field { background: var(--surface); border: 1.5px solid var(--border); border-radius: var(--radius); padding: 12px 14px; position: relative; transition: border-color 0.2s, background 0.2s; }
+    .field.empty { border-color: var(--blue); background: var(--blue-light); }
+    .field.computed { border-color: var(--green); background: var(--green-light); }
+    .field label { display: block; font-size: 11px; color: var(--text-2); margin-bottom: 6px; font-weight: 500; }
+    .field.empty label { color: var(--blue-dark); }
+    .field.computed label { color: var(--green); }
+    .field .input-row { display: flex; align-items: baseline; gap: 6px; }
+    .field input[type="number"] { flex: 1; border: none; background: transparent; font-size: 20px; font-weight: 600; color: var(--text); outline: none; width: 100%; min-width: 0; -moz-appearance: textfield; }
+    .field input[type="number"]::-webkit-inner-spin-button, .field input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; }
+    .field.empty input[type="number"] { color: var(--blue-dark); }
+    .field.computed input[type="number"] { color: var(--green); }
+    .field .unit { font-size: 12px; color: var(--text-3); white-space: nowrap; }
+    .field.empty .unit { color: var(--blue); }
+    .field.computed .unit { color: var(--green); }
+    .field .hint-text { font-size: 10px; color: var(--text-3); margin-top: 3px; }
+    /* 名称フィールド */
+    .name-field { background: var(--surface); border: 1.5px solid var(--blue); border-radius: var(--radius); padding: 12px 14px; margin-bottom: 1rem; }
+    .name-field label { display: block; font-size: 11px; color: var(--blue); margin-bottom: 6px; font-weight: 600; }
+    .name-field input[type="text"] { width: 100%; border: none; background: transparent; font-size: 16px; font-weight: 600; color: var(--text); outline: none; }
+    .name-field input[type="text"]::placeholder { color: var(--text-3); font-weight: 400; }
+    .badge { position: absolute; top: 9px; right: 9px; font-size: 10px; padding: 2px 8px; border-radius: 99px; font-weight: 500; }
+    .badge-empty { background: #bbdefb; color: #1565c0; }
+    .badge-computed { background: #9FE1CB; color: #085041; }
+    .err { font-size: 13px; color: #c62828; min-height: 20px; margin-bottom: 0.75rem; padding: 0 2px; }
+    .btn-row { display: flex; gap: 8px; margin-bottom: 1.25rem; flex-wrap: wrap; }
+    .btn { flex: 1; padding: 13px; font-size: 14px; font-weight: 600; border: none; border-radius: var(--radius); cursor: pointer; transition: all 0.15s; min-width: 80px; }
+    .btn:active { transform: scale(0.97); }
+    .btn-primary { background: var(--blue); color: #fff; }
+    .btn-primary:hover { background: var(--blue-dark); }
+    .btn-secondary { background: var(--surface); color: var(--text-2); border: 1px solid var(--border); font-size: 13px; }
+    .btn-secondary:hover { background: var(--bg); }
+    .btn-green { background: var(--green); color: #fff; font-size: 13px; }
+    .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 1.25rem; }
+    @media (max-width: 400px) { .cards { grid-template-columns: 1fr 1fr; } }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; }
+    .card-lbl { font-size: 11px; color: var(--text-2); margin-bottom: 5px; }
+    .card-val { font-size: 16px; font-weight: 700; color: var(--text); }
+    .card-sub { font-size: 10px; color: var(--text-3); margin-top: 3px; }
+    .section-title { font-size: 13px; font-weight: 600; color: var(--text-2); margin-bottom: 8px; }
+    .legend { display: flex; gap: 16px; margin-bottom: 8px; font-size: 12px; color: var(--text-2); flex-wrap: wrap; }
+    .legend span { display: flex; align-items: center; gap: 5px; }
+    .legend-dot { width: 10px; height: 10px; border-radius: 2px; flex-shrink: 0; }
+    .chart-wrap { position: relative; width: 100%; height: 220px; margin-bottom: 1.25rem; }
+    .tbl-wrap { overflow-x: auto; margin-bottom: 1rem; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th { text-align: left; padding: 6px 8px; color: var(--text-2); border-bottom: 1px solid var(--border); font-weight: 500; background: var(--surface); white-space: nowrap; }
+    td { padding: 5px 8px; border-bottom: 1px solid var(--border); color: var(--text); white-space: nowrap; }
+    tr:last-child td { border-bottom: none; }
+    tr:hover td { background: var(--blue-light); }
+    .hidden { display: none !important; }
+    /* 履歴 */
+    .hist-item { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; margin-bottom: 10px; }
+    .hist-header { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 8px; }
+    .hist-name { font-size: 15px; font-weight: 700; color: var(--text); flex: 1; }
+    .hist-date { font-size: 11px; color: var(--text-3); white-space: nowrap; margin-top: 2px; }
+    .hist-vals { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 10px; }
+    .hist-val { font-size: 11px; color: var(--text-2); }
+    .hist-val span { display: block; font-size: 13px; font-weight: 600; color: var(--text); }
+    .hist-actions { display: flex; gap: 6px; }
+    .hist-btn { flex: 1; padding: 8px; font-size: 12px; font-weight: 500; border-radius: var(--radius-sm); border: 1px solid var(--border); background: transparent; color: var(--text-2); cursor: pointer; }
+    .hist-btn:hover { background: var(--bg); }
+    .hist-btn.load { color: var(--blue); border-color: var(--blue); }
+    .hist-btn.sim { color: var(--green); border-color: var(--green); }
+    .hist-btn.del { color: #c62828; border-color: #c62828; }
+    .hist-empty { text-align: center; padding: 3rem 1rem; color: var(--text-3); font-size: 14px; }
+    /* シミュレーション比較 */
+    .sim-list { display: flex; flex-direction: column; gap: 10px; margin-bottom: 1rem; }
+    .sim-item { background: var(--surface); border: 1.5px solid var(--border); border-radius: var(--radius); padding: 12px 14px; display: flex; align-items: center; gap: 10px; }
+    .sim-color { width: 12px; height: 12px; border-radius: 3px; flex-shrink: 0; }
+    .sim-info { flex: 1; min-width: 0; }
+    .sim-label { font-size: 12px; font-weight: 600; color: var(--text); }
+    .sim-detail { font-size: 11px; color: var(--text-2); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .sim-del { background: none; border: none; color: var(--text-3); cursor: pointer; font-size: 18px; padding: 4px; }
+    .sim-compare-tbl { width: 100%; border-collapse: collapse; font-size: 12px; margin-bottom: 1.25rem; }
+    .sim-compare-tbl th { padding: 8px; border-bottom: 2px solid var(--border); text-align: center; font-weight: 600; }
+    .sim-compare-tbl td { padding: 7px 8px; border-bottom: 1px solid var(--border); text-align: center; }
+    .sim-compare-tbl tr:last-child td { border-bottom: none; }
+    .sim-compare-tbl .row-label { text-align: left; color: var(--text-2); font-size: 11px; }
+    .sim-compare-tbl .best { font-weight: 700; color: var(--green); }
+    /* トースト通知 */
+    .toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%) translateY(80px); background: #333; color: #fff; padding: 10px 20px; border-radius: 99px; font-size: 13px; opacity: 0; transition: all 0.3s; z-index: 100; white-space: nowrap; }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+    footer { text-align: center; font-size: 11px; color: var(--text-3); margin-top: 2rem; padding-top: 1rem; border-top: 1px solid var(--border); }
+    @media print {
+      header, .tabs, .btn-row, .hint, footer, #sim-panel, #hist-panel, #add-sim-btn, #save-hist-btn { display: none !important; }
+      body { background: white; }
+      .container { padding: 0; max-width: 100%; }
+    }
+  </style>
+</head>
+<body>
+<header>
+  <img src="icon_192x192.png" alt="アイコン">
+  <div>
+    <h1>ローン返済計算機</h1>
+    <p>Loan Repayment Manager</p>
+  </div>
+</header>
+
+<div class="tabs">
+  <div class="tab active" onclick="switchTab('calc')">🔢 逆算計算</div>
+  <div class="tab" onclick="switchTab('hist')">📋 履歴</div>
+  <div class="tab" onclick="switchTab('sim')">📊 比較</div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<div class="container">
+  <!-- 計算パネル -->
+  <div id="calc-panel">
+    <div class="name-field">
+      <label>📝 この計算の名称</label>
+      <input type="text" id="calc-name" placeholder="例：マイホーム、車のローンなど" maxlength="30">
+    </div>
+    <p class="hint">6項目のうち <strong>1項目だけ空白</strong> にして「逆算する」を押してください。</p>
+    <div class="grid">
+      <div class="field" id="f-price">
+        <label>購入金額</label>
+        <div class="input-row"><input type="number" id="price" placeholder="3000" min="0" step="1"><span class="unit">万円</span></div>
+      </div>
+      <div class="field" id="f-down">
+        <label>頭金</label>
+        <div class="input-row"><input type="number" id="down" placeholder="300" min="0" step="1"><span class="unit">万円</span></div>
+      </div>
+      <div class="field" id="f-months">
+        <label>返済回数</label>
+        <div class="input-row"><input type="number" id="months" placeholder="420" min="1" step="1"><span class="unit">回</span></div>
+        <div class="hint-text">35年=420回、25年=300回</div>
+      </div>
+      <div class="field" id="f-bonus">
+        <label>ボーナス払い（年2回）</label>
+        <div class="input-row"><input type="number" id="bonus" placeholder="0" min="0" step="1"><span class="unit">万円／回</span></div>
+        <div class="hint-text">なければ 0 を入力</div>
+      </div>
+      <div class="field" id="f-rate">
+        <label>年利率</label>
+        <div class="input-row"><input type="number" id="rate" placeholder="1.5" min="0" step="0.01"><span class="unit">%</span></div>
+      </div>
+      <div class="field" id="f-monthly">
+        <label>月々の返済額</label>
+        <div class="input-row"><input type="number" id="monthly" placeholder="65000" min="0" step="1"><span class="unit">円</span></div>
+      </div>
+    </div>
+    <p class="err" id="err"></p>
+    <div class="btn-row">
+      <button class="btn btn-primary" onclick="doCalc()">逆算する</button>
+      <button class="btn btn-secondary" id="add-sim-btn" style="display:none" onclick="addToSim()">＋比較に追加</button>
+    </div>
+
+    <div id="result-section" class="hidden">
+      <div class="cards">
+        <div class="card"><p class="card-lbl">月々の返済額</p><p class="card-val" id="r-monthly">—</p><p class="card-sub" id="r-monthly-sub"></p></div>
+        <div class="card"><p class="card-lbl">総返済額</p><p class="card-val" id="r-total">—</p><p class="card-sub" id="r-total-sub"></p></div>
+        <div class="card"><p class="card-lbl">利息総額</p><p class="card-val" id="r-interest">—</p><p class="card-sub" id="r-interest-sub"></p></div>
+      </div>
+
+      <div class="btn-row">
+        <button class="btn btn-green" id="save-hist-btn" onclick="saveToHistory()">💾 履歴に保存</button>
+        <button class="btn btn-secondary" onclick="window.print()">🖨️ 印刷</button>
+        <button class="btn btn-secondary" onclick="exportPDF()">📄 PDF</button>
+      </div>
+
+      <p class="section-title">元本・利息の返済推移</p>
+      <div class="legend">
+        <span><span class="legend-dot" style="background:#2196f3"></span>元本</span>
+        <span><span class="legend-dot" style="background:#D85A30"></span>利息</span>
+      </div>
+      <div class="chart-wrap"><canvas id="chart"></canvas></div>
+
+      <p class="section-title">年別返済表（最初の10年）</p>
+      <div class="tbl-wrap">
+        <table>
+          <thead><tr><th>年</th><th style="text-align:right">年間返済額</th><th style="text-align:right">うち元本</th><th style="text-align:right">うち利息</th><th style="text-align:right">残高</th></tr></thead>
+          <tbody id="sched"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- 履歴パネル -->
+  <div id="hist-panel" class="hidden">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:1rem;">
+      <p class="section-title" style="margin:0">保存済みの計算（<span id="hist-count">0</span>件）</p>
+      <button class="btn btn-secondary" style="flex:none;padding:6px 14px;font-size:12px;" onclick="clearAllHistory()">すべて削除</button>
+    </div>
+    <div id="hist-list"></div>
+  </div>
+
+  <!-- 比較パネル -->
+  <div id="sim-panel" class="hidden">
+    <p class="hint">「逆算計算」または「履歴」から <strong>「＋比較に追加」</strong> で登録できます（最大4件）。</p>
+    <div class="sim-list" id="sim-list"></div>
+    <p class="err" id="sim-err"></p>
+    <div id="sim-result" class="hidden">
+      <p class="section-title">条件比較表</p>
+      <div class="tbl-wrap"><table class="sim-compare-tbl" id="sim-compare-tbl"></table></div>
+      <div class="btn-row">
+        <button class="btn btn-secondary" onclick="window.print()">🖨️ 印刷</button>
+        <button class="btn btn-secondary" onclick="exportSimPDF()">📄 PDF</button>
+      </div>
+      <p class="section-title">累計返済額の推移</p>
+      <div class="legend" id="sim-legend"></div>
+      <div class="chart-wrap"><canvas id="sim-chart"></canvas></div>
+    </div>
+    <div id="sim-empty" style="text-align:center;padding:3rem 1rem;color:var(--text-3);font-size:14px;">
+      まだ条件が追加されていません。<br>「逆算計算」タブで計算後に追加するか、<br>「履歴」タブから追加してください。
+    </div>
+  </div>
+
+  <footer>※ 元利均等返済方式で計算しています。実際のローンとは異なる場合があります。</footer>
+</div>
+
+<script>
+const SIM_COLORS = ['#2196f3','#D85A30','#1D9E75','#9c27b0'];
+let chartInst = null, simChartInst = null;
+let simData = [];
+let lastResult = null;
+const fields = ['price','down','months','bonus','rate','monthly'];
+
+// ===== ユーティリティ =====
+function getVal(id) { const v=document.getElementById(id).value.trim(); return v===''?null:parseFloat(v); }
+function setFieldState(id,state) {
+  const f=document.getElementById('f-'+id);
+  f.className='field'+(state?' '+state:'');
+  let b=f.querySelector('.badge');
+  if(state==='empty'){if(!b){b=document.createElement('span');f.appendChild(b);}b.className='badge badge-empty';b.textContent='逆算対象';}
+  else if(state==='computed'){if(!b){b=document.createElement('span');f.appendChild(b);}b.className='badge badge-computed';b.textContent='計算結果';}
+  else{if(b)b.remove();}
+}
+function clearStates(){fields.forEach(id=>setFieldState(id,''));}
+function setErr(msg){document.getElementById('err').textContent=msg;}
+function fmtYen(n){return Math.round(n).toLocaleString('ja-JP')+'円';}
+function fmtMan(n){const m=Math.round(n/10000);return m>=1?m.toLocaleString('ja-JP')+'万円':Math.round(n).toLocaleString('ja-JP')+'円';}
+function calcMonthly(P,r,n){if(r===0)return P/n;return P*r*Math.pow(1+r,n)/(Math.pow(1+r,n)-1);}
+function hexToRgb(hex){return[parseInt(hex.slice(1,3),16),parseInt(hex.slice(3,5),16),parseInt(hex.slice(5,7),16)];}
+function showToast(msg){const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),2500);}
+function switchTab(tab){
+  ['calc','hist','sim'].forEach((t,i)=>{
+    document.querySelectorAll('.tab')[i].classList.toggle('active',t===tab);
+    document.getElementById(t+'-panel').classList.toggle('hidden',t!==tab);
+  });
+  if(tab==='hist') renderHistory();
+  if(tab==='sim') renderSim();
+}
+
+// ===== localStorage 履歴 =====
+function loadHistory(){try{return JSON.parse(localStorage.getItem('loan_history')||'[]');}catch{return[];}}
+function saveHistory(arr){localStorage.setItem('loan_history',JSON.stringify(arr));}
+
+function saveToHistory(){
+  if(!lastResult){return;}
+  const name=document.getElementById('calc-name').value.trim()||'名称なし';
+  const history=loadHistory();
+  const entry={
+    id: Date.now(),
+    name,
+    date: new Date().toLocaleDateString('ja-JP'),
+    ...lastResult
+  };
+  history.unshift(entry);
+  if(history.length>50) history.pop();
+  saveHistory(history);
+  showToast(`「${name}」を履歴に保存しました`);
+}
+
+function renderHistory(){
+  const history=loadHistory();
+  document.getElementById('hist-count').textContent=history.length;
+  const list=document.getElementById('hist-list');
+  list.innerHTML='';
+  if(history.length===0){
+    list.innerHTML='<div class="hist-empty">保存された履歴はありません。<br>「逆算計算」タブで計算後、「💾 履歴に保存」を押してください。</div>';
+    return;
+  }
+  history.forEach((h,i)=>{
+    const div=document.createElement('div');
+    div.className='hist-item';
+    div.innerHTML=`
+      <div class="hist-header">
+        <div class="hist-name">${escHtml(h.name)}</div>
+        <div class="hist-date">${h.date}</div>
+      </div>
+      <div class="hist-vals">
+        <div class="hist-val">購入金額<span>${fmtMan(h.price)}</span></div>
+        <div class="hist-val">頭金<span>${fmtMan(h.down)}</span></div>
+        <div class="hist-val">借入金額<span>${fmtMan(h.loan)}</span></div>
+        <div class="hist-val">返済回数<span>${h.months}回</span></div>
+        <div class="hist-val">年利率<span>${h.rate.toFixed(2)}%</span></div>
+        <div class="hist-val">月々返済<span>${fmtYen(h.monthly)}</span></div>
+        <div class="hist-val">総返済額<span>${fmtMan(h.total)}</span></div>
+        <div class="hist-val">利息総額<span>${fmtMan(h.interest)}</span></div>
+        <div class="hist-val">ボーナス<span>${h.bonus>0?fmtMan(h.bonus)+'×2':'なし'}</span></div>
+      </div>
+      <div class="hist-actions">
+        <button class="hist-btn load" onclick="loadFromHistory(${i})">📂 呼び出し</button>
+        <button class="hist-btn sim" onclick="addHistToSim(${i})">＋比較に追加</button>
+        <button class="hist-btn del" onclick="deleteHistory(${i})">🗑 削除</button>
+      </div>`;
+    list.appendChild(div);
+  });
+}
+
+function escHtml(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+
+function loadFromHistory(i){
+  const h=loadHistory()[i];
+  if(!h) return;
+  document.getElementById('calc-name').value=h.name;
+  document.getElementById('price').value=Math.round(h.price/10000);
+  document.getElementById('down').value=Math.round(h.down/10000);
+  document.getElementById('months').value=h.months;
+  document.getElementById('bonus').value=Math.round(h.bonus/10000);
+  document.getElementById('rate').value=h.rate.toFixed(2);
+  document.getElementById('monthly').value=Math.round(h.monthly);
+  lastResult=h;
+  switchTab('calc');
+  // 結果を再表示
+  showResult(h);
+  showToast(`「${h.name}」を呼び出しました`);
+}
+
+function deleteHistory(i){
+  const history=loadHistory();
+  const name=history[i].name;
+  history.splice(i,1);
+  saveHistory(history);
+  renderHistory();
+  showToast(`「${name}」を削除しました`);
+}
+
+function clearAllHistory(){
+  if(!confirm('すべての履歴を削除しますか？')) return;
+  saveHistory([]);
+  renderHistory();
+  showToast('履歴をすべて削除しました');
+}
+
+function addHistToSim(i){
+  const h=loadHistory()[i];
+  if(!h) return;
+  if(simData.length>=4){showToast('比較は最大4件です');return;}
+  simData.push({...h,label:h.name,color:SIM_COLORS[simData.length]});
+  showToast(`「${h.name}」を比較に追加しました`);
+}
+
+// ===== 逆算計算 =====
+function doCalc(){
+  clearStates();setErr('');
+  document.getElementById('result-section').classList.add('hidden');
+  document.getElementById('add-sim-btn').style.display='none';
+
+  const vals={};
+  fields.forEach(id=>vals[id]=getVal(id));
+  const empties=fields.filter(id=>vals[id]===null);
+  if(empties.length===0){setErr('1項目を空白にしてください');return;}
+  if(empties.length>1){setErr('空白は1項目のみにしてください（現在'+empties.length+'項目が空白です）');empties.forEach(id=>setFieldState(id,'empty'));return;}
+
+  const target=empties[0];
+  setFieldState(target,'empty');
+
+  let price=vals.price!==null?vals.price*10000:null;
+  let down=vals.down!==null?vals.down*10000:null;
+  let n=vals.months;
+  let bonusPerTime=vals.bonus!==null?vals.bonus*10000:null;
+  let rAnn=vals.rate;
+  let monthlyYen=vals.monthly;
+
+  try{
+    if(target==='price'){
+      if([down,n,bonusPerTime,rAnn,monthlyYen].some(v=>v===null)){setErr('他の5項目をすべて入力してください');return;}
+      const r=rAnn/100/12,bt=bonusPerTime*2*(n/12);
+      const lp=r===0?monthlyYen*n:monthlyYen*(Math.pow(1+r,n)-1)/(r*Math.pow(1+r,n));
+      price=lp+bt+down; document.getElementById('price').value=Math.round(price/10000);
+    } else if(target==='down'){
+      if([price,n,bonusPerTime,rAnn,monthlyYen].some(v=>v===null)){setErr('他の5項目をすべて入力してください');return;}
+      const r=rAnn/100/12,bt=bonusPerTime*2*(n/12);
+      const lp=r===0?monthlyYen*n:monthlyYen*(Math.pow(1+r,n)-1)/(r*Math.pow(1+r,n));
+      down=price-lp-bt;
+      if(down<0){setErr('月々の返済額が高すぎます。頭金がマイナスになります');return;}
+      document.getElementById('down').value=Math.round(down/10000);
+    } else if(target==='months'){
+      if([price,down,bonusPerTime,rAnn,monthlyYen].some(v=>v===null)){setErr('他の5項目をすべて入力してください');return;}
+      const P=price-down,r=rAnn/100/12,ba=bonusPerTime*2;
+      if(monthlyYen<=0){setErr('月々の返済額は0より大きくしてください');return;}
+      let found=null;
+      for(let nm=1;nm<=600;nm++){
+        const lc=r===0?monthlyYen*nm:monthlyYen*(Math.pow(1+r,nm)-1)/(r*Math.pow(1+r,nm));
+        if(lc+ba*(nm/12)>=P){found=nm;break;}
+      }
+      if(!found){setErr('月々の返済額が少なすぎて返済できません');return;}
+      n=found;document.getElementById('months').value=found;
+    } else if(target==='bonus'){
+      if([price,down,n,rAnn,monthlyYen].some(v=>v===null)){setErr('他の5項目をすべて入力してください');return;}
+      const P=price-down,r=rAnn/100/12;
+      const lp=r===0?monthlyYen*n:monthlyYen*(Math.pow(1+r,n)-1)/(r*Math.pow(1+r,n));
+      const rem=P-lp;
+      if(rem<=0){setErr('月々の返済額だけで完済できます。ボーナス払い不要（0円）');document.getElementById('bonus').value=0;bonusPerTime=0;}
+      else{bonusPerTime=rem/(2*(n/12));document.getElementById('bonus').value=Math.round(bonusPerTime/10000);}
+    } else if(target==='rate'){
+      if([price,down,n,bonusPerTime,monthlyYen].some(v=>v===null)){setErr('他の5項目をすべて入力してください');return;}
+      const P=price-down,bt=bonusPerTime*2*(n/12),ep=P-bt;
+      if(ep<=0){setErr('ボーナス払いだけで完済できます。金利逆算には月々返済が必要です');return;}
+      if(monthlyYen*n<ep){setErr('月々の返済額が少なすぎます（元本を返済しきれません）');return;}
+      let lo=0,hi=0.02,rm;
+      for(let i=0;i<200;i++){
+        rm=(lo+hi)/2;
+        const c=rm===0?ep/n:ep*rm*Math.pow(1+rm,n)/(Math.pow(1+rm,n)-1);
+        if(c<monthlyYen)lo=rm;else hi=rm;
+      }
+      rAnn=rm*12*100;
+      if(rAnn>24){setErr('計算された金利が24%を超えています。入力値をご確認ください');return;}
+      document.getElementById('rate').value=parseFloat(rAnn.toFixed(2));
+    } else if(target==='monthly'){
+      if([price,down,n,bonusPerTime,rAnn].some(v=>v===null)){setErr('他の5項目をすべて入力してください');return;}
+      const P=price-down,r=rAnn/100/12;
+      monthlyYen=calcMonthly(P,r,n);
+      document.getElementById('monthly').value=Math.round(monthlyYen);
+    }
+  } catch(e){setErr('計算エラーが発生しました');return;}
+
+  setFieldState(target,'computed');
+
+  const fP=vals.price!==null?vals.price*10000:price;
+  const fDown=vals.down!==null?vals.down*10000:(down||0);
+  const fN=vals.months!==null?vals.months:n;
+  const fBonus=vals.bonus!==null?vals.bonus*10000:(bonusPerTime||0);
+  const fRate=vals.rate!==null?vals.rate:rAnn;
+  const fMon=vals.monthly!==null?vals.monthly:Math.round(monthlyYen);
+  const fR=fRate/100/12,fYrs=fN/12,fLoan=fP-fDown;
+  const totalRepay=fMon*fN+fBonus*2*fYrs;
+  const totalInterest=totalRepay-fLoan;
+
+  lastResult={price:fP,down:fDown,loan:fLoan,months:fN,bonus:fBonus,rate:fRate,monthly:fMon,total:totalRepay,interest:totalInterest,yrs:fYrs};
+  showResult(lastResult);
+  document.getElementById('add-sim-btn').style.display='';
+  document.getElementById('result-section').scrollIntoView({behavior:'smooth',block:'start'});
+}
+
+function showResult(r){
+  document.getElementById('r-monthly').textContent=fmtYen(r.monthly);
+  document.getElementById('r-monthly-sub').textContent=r.bonus>0?`+ ボーナス ${fmtMan(r.bonus)}×年2回`:'元利均等返済';
+  document.getElementById('r-total').textContent=fmtMan(r.total);
+  document.getElementById('r-total-sub').textContent=`借入 ${fmtMan(r.loan)} + 利息`;
+  document.getElementById('r-interest').textContent=fmtMan(r.interest);
+  document.getElementById('r-interest-sub').textContent=`元本の ${((r.interest/r.loan)*100).toFixed(1)}%`;
+
+  const fR=r.rate/100/12,labels=[],princData=[],intData=[];
+  let bal=r.loan;
+  document.getElementById('sched').innerHTML='';
+  for(let y=1;y<=Math.ceil(r.yrs);y++){
+    let yp=0,yi=0;
+    for(let m=0;m<12&&(y-1)*12+m<r.months;m++){
+      const ip=bal*fR,pp=fR===0?r.loan/r.months:r.monthly-ip;
+      yi+=ip;yp+=pp;bal-=pp;if(bal<0)bal=0;
+    }
+    const yB=r.bonus*2;
+    labels.push(y+'年');
+    princData.push(Math.round((yp+yB)/10000));
+    intData.push(Math.round(yi/10000));
+    if(y<=10){
+      const yr=Math.round((r.monthly*12+yB)/10000);
+      const tr=document.createElement('tr');
+      tr.innerHTML=`<td>${y}年目</td><td style="text-align:right">${yr}万円</td><td style="text-align:right">${Math.round((yp+yB)/10000)}万円</td><td style="text-align:right">${Math.round(yi/10000)}万円</td><td style="text-align:right">${Math.max(0,Math.round(bal/10000))}万円</td>`;
+      document.getElementById('sched').appendChild(tr);
+    }
+  }
+  if(chartInst) chartInst.destroy();
+  chartInst=new Chart(document.getElementById('chart'),{
+    type:'bar',
+    data:{labels,datasets:[{label:'元本',data:princData,backgroundColor:'#2196f3',stack:'a'},{label:'利息',data:intData,backgroundColor:'#D85A30',stack:'a'}]},
+    options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},
+      scales:{x:{stacked:true,ticks:{maxTicksLimit:12,font:{size:10}},grid:{display:false}},
+              y:{stacked:true,ticks:{font:{size:10},callback:v=>v+'万'},grid:{color:'rgba(128,128,128,0.08)'}}}}
+  });
+  document.getElementById('result-section').classList.remove('hidden');
+}
+
+fields.forEach(id=>{
+  document.getElementById(id).addEventListener('input',()=>{
+    clearStates();setErr('');
+    document.getElementById('result-section').classList.add('hidden');
+    document.getElementById('add-sim-btn').style.display='none';
+  });
+});
+
+// ===== シミュレーション比較 =====
+function addToSim(){
+  if(!lastResult){showToast('まず逆算計算を行ってください');return;}
+  if(simData.length>=4){showToast('比較は最大4件です');return;}
+  const name=document.getElementById('calc-name').value.trim()||`条件${simData.length+1}`;
+  simData.push({...lastResult,label:name,color:SIM_COLORS[simData.length]});
+  showToast(`「${name}」を比較に追加しました`);
+}
+
+function removeSim(i){simData.splice(i,1);simData.forEach((d,i)=>{d.color=SIM_COLORS[i];});renderSim();}
+
+function renderSim(){
+  const list=document.getElementById('sim-list');
+  const empty=document.getElementById('sim-empty');
+  const result=document.getElementById('sim-result');
+  list.innerHTML='';
+  if(simData.length===0){empty.classList.remove('hidden');result.classList.add('hidden');return;}
+  empty.classList.add('hidden');
+  simData.forEach((d,i)=>{
+    const div=document.createElement('div');div.className='sim-item';
+    div.innerHTML=`<div class="sim-color" style="background:${d.color}"></div>
+      <div class="sim-info"><div class="sim-label">${escHtml(d.label)}</div>
+      <div class="sim-detail">購入${fmtMan(d.price)} 頭金${fmtMan(d.down)} ${d.months}回 金利${d.rate.toFixed(2)}% 月${fmtYen(d.monthly)}</div></div>
+      <button class="sim-del" onclick="removeSim(${i})">×</button>`;
+    list.appendChild(div);
+  });
+  if(simData.length>=2){
+    result.classList.remove('hidden');
+    renderSimTable();renderSimChart();
+    document.getElementById('sim-err').textContent='';
+  } else {
+    result.classList.add('hidden');
+    document.getElementById('sim-err').textContent='2件以上追加すると比較表とグラフが表示されます。';
+  }
+}
+
+function renderSimTable(){
+  const tbl=document.getElementById('sim-compare-tbl');
+  const rows=[
+    {label:'購入金額',fn:d=>fmtMan(d.price),best:null},
+    {label:'頭金',fn:d=>fmtMan(d.down),best:null},
+    {label:'借入金額',fn:d=>fmtMan(d.loan),best:'min'},
+    {label:'返済回数',fn:d=>d.months+'回('+(d.months/12).toFixed(1)+'年)',best:'min'},
+    {label:'年利率',fn:d=>d.rate.toFixed(2)+'%',best:'min'},
+    {label:'月々返済額',fn:d=>fmtYen(d.monthly),best:'min'},
+    {label:'ボーナス払い',fn:d=>d.bonus>0?fmtMan(d.bonus)+'×年2回':'なし',best:null},
+    {label:'総返済額',fn:d=>fmtMan(d.total),best:'min'},
+    {label:'利息総額',fn:d=>fmtMan(d.interest),best:'min'},
+    {label:'元本比利息',fn:d=>((d.interest/d.loan)*100).toFixed(1)+'%',best:'min'},
+  ];
+  let html=`<thead><tr><th class="row-label">項目</th>${simData.map(d=>`<th><span style="color:${d.color}">●</span> ${escHtml(d.label)}</th>`).join('')}</tr></thead><tbody>`;
+  rows.forEach(row=>{
+    const vals=simData.map(d=>row.fn(d));
+    let bestIdx=-1;
+    if(row.best==='min'){const nums=simData.map(d=>parseFloat(row.fn(d).replace(/[^0-9.]/g,'')));bestIdx=nums.indexOf(Math.min(...nums));}
+    html+=`<tr><td class="row-label">${row.label}</td>${vals.map((v,i)=>`<td class="${i===bestIdx?'best':''}">${v}${i===bestIdx?' ✓':''}</td>`).join('')}</tr>`;
+  });
+  tbl.innerHTML=html+'</tbody>';
+}
+
+function renderSimChart(){
+  const legend=document.getElementById('sim-legend');
+  legend.innerHTML=simData.map(d=>`<span><span class="legend-dot" style="background:${d.color}"></span>${escHtml(d.label)}</span>`).join('');
+  const yrs=Math.max(...simData.map(d=>Math.ceil(d.yrs)));
+  const labels=Array.from({length:yrs},(_,i)=>i+1+'年');
+  const datasets=simData.map(d=>{
+    const cumulative=[];let bal=d.loan,fR=d.rate/100/12,paid=0;
+    for(let y=1;y<=yrs;y++){
+      for(let m=0;m<12&&(y-1)*12+m<d.months;m++){
+        const ip=bal*fR,pp=fR===0?d.loan/d.months:d.monthly-ip;
+        paid+=d.monthly+d.bonus*2/12;bal-=pp;if(bal<0)bal=0;
+      }
+      cumulative.push(Math.round(paid/10000));
+    }
+    return{label:d.label,data:cumulative,borderColor:d.color,backgroundColor:d.color+'22',fill:false,tension:0.3,pointRadius:2};
+  });
+  if(simChartInst) simChartInst.destroy();
+  simChartInst=new Chart(document.getElementById('sim-chart'),{
+    type:'line',data:{labels,datasets},
+    options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},
+      scales:{x:{ticks:{maxTicksLimit:12,font:{size:10}},grid:{display:false}},
+              y:{ticks:{font:{size:10},callback:v=>v+'万'},grid:{color:'rgba(128,128,128,0.08)'}}}}
+  });
+}
+
+// ===== PDF出力 =====
+function exportPDF(){
+  if(!lastResult){showToast('まず逆算計算を行ってください');return;}
+  const {jsPDF}=window.jspdf;
+  const doc=new jsPDF({orientation:'portrait',unit:'mm',format:'a4'});
+  const r=lastResult;
+  const name=document.getElementById('calc-name').value.trim()||'ローン計算結果';
+  doc.setFontSize(16);doc.setTextColor(33,150,243);doc.text('ローン返済計算機',15,18);
+  doc.setFontSize(11);doc.setTextColor(50,50,50);doc.text(name,15,26);
+  doc.setDrawColor(33,150,243);doc.setLineWidth(0.5);doc.line(15,30,195,30);
+  doc.setFontSize(11);doc.setTextColor(50,50,50);doc.text('■ 入力条件',15,40);
+  const conds=[['購入金額',fmtMan(r.price)],['頭金',fmtMan(r.down)],['借入金額',fmtMan(r.loan)],
+    ['返済回数',r.months+'回（'+(r.months/12).toFixed(1)+'年）'],['年利率',r.rate.toFixed(2)+'%'],
+    ['ボーナス払い',r.bonus>0?fmtMan(r.bonus)+'×年2回':'なし']];
+  doc.setFontSize(9);
+  conds.forEach(([k,v],i)=>{const x=i%2===0?15:110,y=50+Math.floor(i/2)*8;doc.setTextColor(120,120,120);doc.text(k,x,y);doc.setTextColor(30,30,30);doc.text(v,x+35,y);});
+  doc.setFontSize(11);doc.setTextColor(50,50,50);doc.text('■ 計算結果',15,82);
+  [['月々の返済額',fmtYen(r.monthly),'#2196f3'],['総返済額',fmtMan(r.total),'#333333'],['利息総額',fmtMan(r.interest),'#D85A30']].forEach(([k,v,col],i)=>{
+    doc.setFontSize(9);doc.setTextColor(120,120,120);doc.text(k,15+i*62,90);
+    doc.setFontSize(13);doc.setTextColor(...hexToRgb(col));doc.text(v,15+i*62,98);
+  });
+  doc.setFontSize(11);doc.setTextColor(50,50,50);doc.text('■ 年別返済表（最初の10年）',15,112);
+  const colX=[15,38,75,108,142];
+  doc.setFontSize(8);doc.setTextColor(100,100,100);
+  ['年','年間返済額','うち元本','うち利息','残高'].forEach((h,i)=>doc.text(h,colX[i],119));
+  doc.setDrawColor(180,180,180);doc.line(15,121,195,121);
+  let ty=128,bal=r.loan,fR=r.rate/100/12;
+  for(let y=1;y<=Math.min(10,Math.ceil(r.yrs));y++){
+    let yp=0,yi=0;
+    for(let m=0;m<12&&(y-1)*12+m<r.months;m++){const ip=bal*fR,pp=fR===0?r.loan/r.months:r.monthly-ip;yi+=ip;yp+=pp;bal-=pp;if(bal<0)bal=0;}
+    const yB=r.bonus*2;
+    doc.setTextColor(40,40,40);
+    [y+'年目',Math.round((r.monthly*12+yB)/10000)+'万円',Math.round((yp+yB)/10000)+'万円',Math.round(yi/10000)+'万円',Math.max(0,Math.round(bal/10000))+'万円'].forEach((v,i)=>doc.text(v,colX[i],ty));
+    doc.setDrawColor(230,230,230);doc.line(15,ty+2,195,ty+2);ty+=7;
+  }
+  doc.setFontSize(7);doc.setTextColor(160,160,160);
+  doc.text('※ 元利均等返済方式。実際のローンとは異なる場合があります。',15,285);
+  doc.text('作成日: '+new Date().toLocaleDateString('ja-JP'),150,285);
+  doc.save(name+'.pdf');
+}
+
+function exportSimPDF(){
+  if(simData.length<2){showToast('2件以上の条件を追加してください');return;}
+  const {jsPDF}=window.jspdf;
+  const doc=new jsPDF({orientation:'landscape',unit:'mm',format:'a4'});
+  doc.setFontSize(14);doc.setTextColor(33,150,243);doc.text('ローン返済計算機 — シミュレーション比較',15,16);
+  doc.setDrawColor(33,150,243);doc.setLineWidth(0.5);doc.line(15,20,282,20);
+  const rowLabels=['購入金額','頭金','借入金額','返済回数','年利率','月々返済額','ボーナス払い','総返済額','利息総額','元本比利息'];
+  const rowFns=[d=>fmtMan(d.price),d=>fmtMan(d.down),d=>fmtMan(d.loan),d=>d.months+'回('+(d.months/12).toFixed(1)+'年)',d=>d.rate.toFixed(2)+'%',d=>fmtYen(d.monthly),d=>d.bonus>0?fmtMan(d.bonus)+'×年2回':'なし',d=>fmtMan(d.total),d=>fmtMan(d.interest),d=>((d.interest/d.loan)*100).toFixed(1)+'%'];
+  const bestMin=[null,null,'min','min','min','min',null,'min','min','min'];
+  const startX=55,colW=48;
+  let ty=28;
+  doc.setFontSize(9);doc.setTextColor(80,80,80);doc.text('項目',15,ty);
+  simData.forEach((d,i)=>{doc.setTextColor(...hexToRgb(d.color));doc.text(d.label,startX+i*colW,ty);});
+  doc.setTextColor(80,80,80);doc.setDrawColor(180,180,180);doc.line(15,ty+2,282,ty+2);ty+=8;
+  rowLabels.forEach((lbl,ri)=>{
+    const vals=simData.map(d=>rowFns[ri](d));
+    let bestIdx=-1;
+    if(bestMin[ri]==='min'){const nums=simData.map(d=>parseFloat(rowFns[ri](d).replace(/[^0-9.]/g,'')));bestIdx=nums.indexOf(Math.min(...nums));}
+    doc.setTextColor(100,100,100);doc.text(lbl,15,ty);
+    vals.forEach((v,i)=>{doc.setTextColor(i===bestIdx?29:40,i===bestIdx?158:40,i===bestIdx?117:40);doc.text(v+(i===bestIdx?' ✓':''),startX+i*colW,ty);});
+    doc.setDrawColor(230,230,230);doc.line(15,ty+2,282,ty+2);ty+=8;
+  });
+  doc.setFontSize(7);doc.setTextColor(160,160,160);
+  doc.text('※ 元利均等返済方式。✓ は各項目の最良値。',15,200);
+  doc.text('作成日: '+new Date().toLocaleDateString('ja-JP'),220,200);
+  doc.save('ローン比較結果.pdf');
+}
+
+// ===== Service Worker =====
+if('serviceWorker' in navigator){
+  window.addEventListener('load',async()=>{
+    const regs=await navigator.serviceWorker.getRegistrations();
+    for(const reg of regs) await reg.unregister();
+    const cacheKeys=await caches.keys();
+    for(const key of cacheKeys) await caches.delete(key);
+    navigator.serviceWorker.register('./service-worker.js').catch(err=>console.warn('SW:',err));
+  });
+}
+</script>
+</body>
+</html>
